@@ -1,6 +1,8 @@
 # Persistent downloads and web interface — feasibility and safety proposal
 
-Status: **proposal, not implemented**. The critical unknown is whether GameOS allows a standalone Playden-owned network process to remain running after the foreground app closes or while a separate game title is active. Hypervisor bypass does **not** prove persistence. First test with a benign network heartbeat, no game-content writes.
+Status: **deferred; proposal retained, not implemented**. Isaac reports that the upstream developer plans to investigate background downloads soon. Avoid duplicating that work on this research branch unless the maintainer requests collaboration; prioritise [Linux and Docker build support](linux-build-support.md) for now. The remainder records the earlier proposal for reference.
+
+ The critical unknown is whether GameOS allows a standalone Playden-owned network process to remain running after the foreground app closes or while a separate game title is active. Hypervisor bypass does **not** prove persistence. First test with a benign network heartbeat, no game-content writes.
 
 ## Desired behaviour
 
