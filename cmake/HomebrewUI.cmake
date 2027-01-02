@@ -380,8 +380,8 @@ if(PLAYDEN_PLATFORM_PS5)
     return()
 endif()
 
-if(NOT APPLE)
-    message(FATAL_ERROR "The direct ps5-homebrew-ui host currently supports macOS only")
+if(NOT APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    message(FATAL_ERROR "The direct ps5-homebrew-ui host currently supports macOS and Linux only")
 endif()
 
 find_package(OpenGL REQUIRED)
@@ -389,9 +389,14 @@ find_package(PkgConfig REQUIRED)
 pkg_check_modules(SDL2 REQUIRED IMPORTED_TARGET "sdl2>=2.0")
 target_sources(playden_hui PRIVATE
     "${PLAYDEN_HUI_SOURCE_DIR}/host/platform_host.cpp")
-target_compile_definitions(playden_hui PUBLIC GL_SILENCE_DEPRECATION=1)
+if(APPLE)
+    target_compile_definitions(playden_hui PUBLIC GL_SILENCE_DEPRECATION=1)
+    target_compile_options(playden_homebrew_ui PRIVATE -Wno-deprecated-declarations)
+else()
+    # HUI uses <GL/glcorearb.h> on Linux, whose GL entry point declarations are opt-in.
+    target_compile_definitions(playden_hui PUBLIC GL_GLEXT_PROTOTYPES=1)
+endif()
 target_link_libraries(playden_hui PUBLIC OpenGL::GL)
-target_compile_options(playden_homebrew_ui PRIVATE -Wno-deprecated-declarations)
 
 set(playden_homebrew_assets "${CMAKE_BINARY_DIR}/homebrew-assets")
 set(playden_homebrew_fonts "${CMAKE_BINARY_DIR}/homebrew-fonts")
@@ -478,8 +483,10 @@ add_custom_target(playden_homebrew_assets ALL
 
 add_executable(playden-homebrew "${CMAKE_SOURCE_DIR}/src/homebrew/host.cpp")
 target_compile_features(playden-homebrew PRIVATE cxx_std_20)
+if(APPLE)
+    target_compile_definitions(playden-homebrew PRIVATE GL_SILENCE_DEPRECATION=1)
+endif()
 target_compile_definitions(playden-homebrew PRIVATE
-    GL_SILENCE_DEPRECATION=1
     PLAYDEN_HOMEBREW_ASSETS_DIR="${playden_homebrew_assets}"
     PLAYDEN_HOMEBREW_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/fixtures/ui-comparison"
     PLAYDEN_HOMEBREW_DEFAULT_PROFILE="${CMAKE_BINARY_DIR}/homebrew-profile.json"
