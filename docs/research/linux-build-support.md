@@ -1,6 +1,6 @@
 # Linux and Docker build support — Phase 1 audit
 
-**Status:** static source audit complete; Phase 2A baseline collection started (diagnostic helper added, real results pending). Native Linux configure/build, Docker build, package generation and console validation are not yet tested.  
+**Status:** Phase 2A real Linux baseline reached the confirmed macOS-only guard. Phase 2B experimental Linux host preset and CMake integration added; post-change configure/build and full CTest pending. Docker build, PS5 package generation and console validation are not yet tested.  
 **Date:** 2027-01-02.  
 **Audited Playden source:** `36ef88179bab5dbbb1bcc4119c7a85baba291e32` (research branch was three documentation-only commits ahead of this base).  
 **Working branch:** `research/ps5-runtime-background-services`.
@@ -72,7 +72,39 @@ JOBS=6 bash scripts/linux-host-baseline.sh
 
 Install native build prerequisites listed above first. Run from a clean physical Linux path, not a NAS mount or symlink. Report `results.tsv` and the failing stage log (review for local paths/private data before sharing). A nonzero configure status at the macOS guard is expected but not presumed; do not remove the guard until the first real result is recorded. If configure unexpectedly succeeds, the baseline still stops before compiling the application.
 
-**Validation so far:** Bash syntax check and four mocked workflow cases passed (configure failure exit 42, font failure exit 7, clean simulated success exit 0, dirty checkout refused exit 2). These verify the diagnostic control flow only, not Playden compilation. The current assistant workspace lacked CMake/Clang, and an HTTPS Git clone attempt failed certificate-chain verification; no certificate verification was disabled. The real Linux baseline is pending on the contributor's machine. Phase 2B (Linux preset and portability fixes) follows the captured baseline.
+**Validation so far:** Bash syntax check and four mocked workflow cases passed (configure failure exit 42, font failure exit 7, clean simulated success exit 0, dirty checkout refused exit 2). These verify the diagnostic control flow only, not Playden compilation. The current assistant workspace lacked CMake/Clang, and an HTTPS Git clone attempt failed certificate-chain verification; no certificate verification was disabled. The real Linux baseline was subsequently supplied by the contributor, as recorded below.
+
+### Phase 2A — real baseline result (contributor-supplied)
+
+CachyOS x86-64, Clang/Clang++ 23.1.5, Python 3.13.15. The diagnostic reached the configure stage after font preparation and the pinned host dependency build. CMake detected working C/C++ compilers, found Threads, and passed `playden_mbedtls_threading_links`. It then stopped at the expected non-Apple guard in `cmake/HomebrewUI.cmake:384` with exit code 1. No GL detection or Playden compilation occurred yet. This is a real baseline configure failure, not an inferred one.
+
+### Phase 2B — experimental native host integration
+
+- Allow Linux explicitly in the desktop host CMake path; leave the separate PS5 path unchanged and other unsupported hosts rejected.
+- Keep Apple's GL deprecation settings on Apple only; expose `GL_GLEXT_PROTOTYPES=1` to the Linux HUI target and downstream consumers using its pinned `<GL/glcorearb.h>` declarations.
+- Add `homebrew-host-linux` configure/build/test presets with a separate output directory; preserve the existing macOS preset.
+- Select the Linux preset automatically in `scripts/build-homebrew.sh` on Linux, preserving the fonts-only early exit used by PS5 packaging.
+- Preserve dependency pins, trust, app version, runtime logic and packaging policy.
+
+Local checks here: Bash syntax, JSON/preset structure, mocked Linux and Darwin configure/build/launch paths, mocked fonts-only early exit, and exact comparison of the existing separate PS5 CMake branch. No real compile or CTest run here; the contributor's PC is the execution host for those.
+
+After fetching the latest branch in the dedicated checkout, reuse the host dependency prefix already built by the baseline:
+
+```bash
+git pull --ff-only
+CC=clang CXX=clang++ cmake --preset homebrew-host-linux
+cmake --build --preset homebrew-host-linux --target playden-homebrew --parallel 6
+```
+
+If these pass, build all targets and run the full host suite from a graphical desktop session:
+
+```bash
+cmake --build --preset homebrew-host-linux --parallel 6
+ctest --preset homebrew-host-linux --output-on-failure --parallel 4
+build/homebrew-host-linux/playden-homebrew --simulation --scenario signed-out
+```
+
+Record exact configure/compiler/link/test failures, without disabling tests, changing pins, using live game data, deploying to a console or claiming a successful build before evidence. The historical Phase 2A baseline is the earlier revision; its original macOS rejection should not be expected after the candidate is applied.
 
 ### Phase 3 — Linux PS5 app cross-build (independent track)
 
