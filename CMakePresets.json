@@ -18,18 +18,43 @@
         "PLAYDEN_PLATFORM_PS5": "OFF",
         "PLAYDEN_DEV_BUILD": "ON"
       }
+    },
+    {
+      "name": "homebrew-host-linux",
+      "displayName": "Linux host (experimental)",
+      "inherits": "homebrew-host",
+      "binaryDir": "${sourceDir}/build/homebrew-host-linux",
+      "condition": {
+        "type": "equals",
+        "lhs": "${hostSystemName}",
+        "rhs": "Linux"
+      }
     }
   ],
   "buildPresets": [
     {
       "name": "homebrew-host",
       "configurePreset": "homebrew-host"
+    },
+    {
+      "name": "homebrew-host-linux",
+      "configurePreset": "homebrew-host-linux"
     }
   ],
   "testPresets": [
     {
       "name": "homebrew-host",
       "configurePreset": "homebrew-host",
+      "output": {
+        "outputOnFailure": true
+      },
+      "execution": {
+        "jobs": 8
+      }
+    },
+    {
+      "name": "homebrew-host-linux",
+      "configurePreset": "homebrew-host-linux",
       "output": {
         "outputOnFailure": true
       },
