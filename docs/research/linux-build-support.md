@@ -1,6 +1,6 @@
 # Linux and Docker build support — Phase 1 audit
 
-**Status:** Phase 2A real Linux baseline reached the confirmed macOS-only guard. Phase 2B experimental Linux host preset and CMake integration added; post-change configure passed on CachyOS, and the first compile failure is addressed by a selected upstream portability patch set. Full build and CTest pending. Docker build, PS5 package generation and console validation are not yet tested.  
+**Status:** Phase 2A real Linux baseline reached the confirmed macOS-only guard. Phase 2B experimental Linux host preset and CMake integration added; post-change configure passed on CachyOS, and the first compile failure is addressed by a selected upstream portability patch set. A subsequent compile exposed recursive parser entry types incompatible with the Clang 23/libstdc++ 16 combination; candidate parser portability fix added. Full build and CTest pending. Docker build, PS5 package generation and console validation are not yet tested.  
 **Date:** 2027-01-02.  
 **Audited Playden source:** `36ef88179bab5dbbb1bcc4119c7a85baba291e32` (research branch was three documentation-only commits ahead of this base).  
 **Working branch:** `research/ps5-runtime-background-services`.
@@ -120,6 +120,14 @@ The proposed upstream [#1665](https://github.com/leolobato/playden-ps5/pull/1665
 **Local targeted validation:** With GCC 14.2 and the actual pinned prospero-win contract headers, the unmodified publication-contract translation unit failed with missing `std::uint64_t`; the corrected unit passed syntax compilation. A small synthetic test of the Linux stat-time helper passed. All selected upstream hunks matched the fork's existing file context exactly. Remaining selected changes and the full build, CTest, macOS and PS5 behaviour are unverified. No console deployment or binary publication.
 
 Next: pull the branch, regenerate the existing Linux preset, and resume the app build. C++20/visibility changes will trigger some recompilation; keep the existing dependency prefix.
+
+### Phase 2D — recursive parser storage on CachyOS
+
+The contributor's log at `49f3262` shows CMake reconfiguration succeeded and the previous `std::uint64_t` error no longer appeared. The next build stopped at 89/464 tasks after errors in `binary_kv.cpp`, `vdf.cpp`, `workshop_acf.cpp` and `app_info.cpp`. Clang 23.1.5 using libstdc++ 16 rejects recursive `std::vector<std::pair<std::string, Node>>` and `VdfNode` equivalents when pair's type traits require the node to be complete.
+
+The candidate replaces the two recursive pairs with forward-declared vector entry types defined after their node. Preserve ordered by-value children, first/second field access, structured bindings, emplace calls, duplicate-key and parser rules, caps and existing signatures. Add a text VDF regression test for duplicate order, deep-copy independence and move semantics. No dependency, console or packaging changes.
+
+**Local validation (GCC 14.2):** existing steam VDF and binary KV tests plus the new VDF test passed in C++17 and C++20 modes; app-info syntax checks and existing Workshop ACF tests also passed in both modes (six test-suite executions and two syntax checks). The unmodified recursive representation also passes the parser tests on GCC 14.2, so the exact libstdc++ 16 compile failure cannot be independently reproduced here. The contributor must verify this candidate with the original Clang 23/libstdc++ 16 toolchain. Full CTest, macOS and PS5 execution remain untested.
 
 ### Phase 3 — Linux PS5 app cross-build (independent track)
 

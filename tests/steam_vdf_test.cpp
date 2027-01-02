@@ -125,6 +125,25 @@ void TestQuotedBraces() {
   CHECK(workshop->String("open") == std::optional<std::string_view>("}"));
 }
 
+// The recursive entry type must keep the parser's ordered, by-value tree semantics.
+void TestRecursiveEntriesValueSemantics() {
+  auto root = ParseVdf("section { name first name second inner { key value } }");
+  CHECK(root);
+  CHECK(root->children.size() == 1);
+  VdfNode copy = *root;
+  auto& [section_key, section] = copy.children.front();
+  CHECK(section_key == "section");
+  CHECK(section.children.size() == 3);
+  CHECK(section.children[0].first == "name" && section.children[0].second.value == "first");
+  CHECK(section.children[1].first == "name" && section.children[1].second.value == "second");
+  CHECK(section.String("name") == std::optional<std::string_view>("first"));
+  section.children[0].second.value = "changed";
+  CHECK(root->Find("section")->String("name") == std::optional<std::string_view>("first"));
+  VdfNode moved = std::move(copy);
+  CHECK(moved.Find("section")->String("name") == std::optional<std::string_view>("changed"));
+  CHECK(moved.Find("section")->Find("inner")->String("key") == std::optional<std::string_view>("value"));
+}
+
 int main() {
   TestNested();
   TestCommentsAndTokens();
@@ -134,6 +153,7 @@ int main() {
   TestCaps();
   TestMalformed();
   TestQuotedBraces();
+  TestRecursiveEntriesValueSemantics();
   std::puts("steam_vdf_test: ok");
   return 0;
 }

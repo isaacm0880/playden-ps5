@@ -25,18 +25,30 @@ constexpr std::uint8_t kTypeEnd = 8;
 constexpr std::uint8_t kTypeInt64 = 10;
 
 struct Node {
+  struct Entry;
   bool is_dict = false;
   std::string text;
-  std::vector<std::pair<std::string, Node>> entries;
+  std::vector<Entry> entries;
 
-  const Node* Find(const std::string& key) const {
-    if (!is_dict) return nullptr;
-    for (const auto& entry : entries) {
-      if (entry.first == key) return &entry.second;
-    }
-    return nullptr;
-  }
+  const Node* Find(const std::string& key) const;
 };
+
+// Keep the vector's element incomplete until Node itself is complete, rather
+// than instantiating a recursive std::pair with an incomplete mapped type.
+struct Node::Entry {
+  std::string first;
+  Node second;
+
+  Entry(std::string key, Node child) : first(std::move(key)), second(std::move(child)) {}
+};
+
+const Node* Node::Find(const std::string& key) const {
+  if (!is_dict) return nullptr;
+  for (const auto& entry : entries) {
+    if (entry.first == key) return &entry.second;
+  }
+  return nullptr;
+}
 
 bool IsValidUtf8(const std::uint8_t* p, std::size_t n) {
   std::size_t i = 0;
