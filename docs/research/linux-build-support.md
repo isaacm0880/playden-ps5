@@ -1,6 +1,6 @@
 # Linux and Docker build support — Phase 1 audit
 
-**Status:** Phase 2A real Linux baseline reached the confirmed macOS-only guard. Phase 2B experimental Linux host preset and CMake integration added; post-change configure/build and full CTest pending. Docker build, PS5 package generation and console validation are not yet tested.  
+**Status:** Phase 2A real Linux baseline reached the confirmed macOS-only guard. Phase 2B experimental Linux host preset and CMake integration added; post-change configure passed on CachyOS, and the first compile failure is addressed by a selected upstream portability patch set. Full build and CTest pending. Docker build, PS5 package generation and console validation are not yet tested.  
 **Date:** 2027-01-02.  
 **Audited Playden source:** `36ef88179bab5dbbb1bcc4119c7a85baba291e32` (research branch was three documentation-only commits ahead of this base).  
 **Working branch:** `research/ps5-runtime-background-services`.
@@ -105,6 +105,21 @@ build/homebrew-host-linux/playden-homebrew --simulation --scenario signed-out
 ```
 
 Record exact configure/compiler/link/test failures, without disabling tests, changing pins, using live game data, deploying to a console or claiming a successful build before evidence. The historical Phase 2A baseline is the earlier revision; its original macOS rejection should not be expected after the candidate is applied.
+
+### Phase 2C — first real Linux compile and selected upstream fixes
+
+The contributor's CachyOS run at `6f7825a` configured successfully with Clang 23.1.5, PkgConfig 3.0.11, SDL2 2.32.74, and system OpenGL (`libOpenGL.so`); CMake generated the Ninja build. Compilation reached target 93/480 before Ninja stopped. C++17 extension warnings appeared in CloudChoice and install service code; the first hard error was `std::uint64_t` missing in `src/runtime/publication_contract.cpp` (missing `<cstdint>`).
+
+The proposed upstream [#1665](https://github.com/leolobato/playden-ps5/pull/1665) by sSpeaker contains this exact fix. We applied only its context-matching CMake and source portability hunks from head `cffb3c0e7092d5fe41b686d73afb10a488180824` to the existing fork branch, with attribution here. The remainder of that PR, its separate [#1664](https://github.com/leolobato/playden-ps5/pull/1664) UI bug fix, and its test-specific modifications remain unintegrated. This avoids merging unrelated develop changes.
+
+- Include `<cstdint>` directly; select C++20 and hidden C++ symbols for Linux host builds only.
+- Use a non-const chrono duration as the duration cast target; explicitly construct CloudChoice values.
+- Introduce the shared stat-time header and use it in the file-move code and existing nanosecond change test. Preserve same timestamp comparison semantics.
+- Do not change the SDK, runtime kit pin, package identity or version, or test assertions to hide failures.
+
+**Local targeted validation:** With GCC 14.2 and the actual pinned prospero-win contract headers, the unmodified publication-contract translation unit failed with missing `std::uint64_t`; the corrected unit passed syntax compilation. A small synthetic test of the Linux stat-time helper passed. All selected upstream hunks matched the fork's existing file context exactly. Remaining selected changes and the full build, CTest, macOS and PS5 behaviour are unverified. No console deployment or binary publication.
+
+Next: pull the branch, regenerate the existing Linux preset, and resume the app build. C++20/visibility changes will trigger some recompilation; keep the existing dependency prefix.
 
 ### Phase 3 — Linux PS5 app cross-build (independent track)
 
