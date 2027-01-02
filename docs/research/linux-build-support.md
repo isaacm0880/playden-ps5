@@ -1,6 +1,6 @@
 # Linux and Docker build support — Phase 1 audit
 
-**Status:** static source audit complete; native Linux configure/build, Docker build, package generation and console validation are not yet tested.  
+**Status:** static source audit complete; Phase 2A baseline collection started (diagnostic helper added, real results pending). Native Linux configure/build, Docker build, package generation and console validation are not yet tested.  
 **Date:** 2027-01-02.  
 **Audited Playden source:** `36ef88179bab5dbbb1bcc4119c7a85baba291e32` (research branch was three documentation-only commits ahead of this base).  
 **Working branch:** `research/ps5-runtime-background-services`.
@@ -57,6 +57,22 @@ The following steps are **proposed**, not executed in this audit.
 6. Build all host targets and run full CTest (not just `playden-homebrew`). Exercise signed-out simulation with synthetic data on the Linux desktop; test keyboard/controller, fonts, navigation and asset paths. With Mesa software GL/Xvfb, smoke-test the UI without requiring a GPU.
 
 **Pass:** native clean configure and full compile, all applicable host tests passed or each failure/skip explicitly justified, synthetic desktop smoke test, unchanged dependency and trust pins, and macOS regression test evidence requested from a Mac. Host tests do not validate PS5 execution.
+
+### Phase 2A — baseline collection (started 2027-01-02)
+
+A diagnostic helper is available at [scripts/linux-host-baseline.sh](../../scripts/linux-host-baseline.sh). Run it as an ordinary user from a **dedicated clean Linux clone** with initialized pinned submodules. The script writes local logs below `build/linux-phase2-logs.*`, builds the existing native font assets and pinned host dependencies, and configures the unmodified host preset in a fresh separate CMake build directory. It stops at the first failure, records the stage and exit code, and does not upload logs, change source/pins, compile the PS5 title or deploy anything. It rebuilds its generated local host dependency prefix; do not use a shared checkout or prefix.
+
+For the initial real baseline, the fork owner's x86-64 CachyOS desktop is a practical target (Ryzen 5 5600X, 32 GB RAM, local display). An Ubuntu clean environment remains the reference candidate to validate separately; prefer an Ubuntu container/VM on the desktop or a suitably provisioned VPS rather than burden a production service host. Do not depend on Arch's current LLVM version for Phase 3 PS5 artifacts. For Phase 2 native compilation only, a system Clang supporting C++20 is appropriate.
+
+```bash
+git clone --branch research/ps5-runtime-background-services --recurse-submodules https://github.com/isaacm0880/playden-ps5.git playden-linux-research
+cd playden-linux-research
+JOBS=6 bash scripts/linux-host-baseline.sh
+```
+
+Install native build prerequisites listed above first. Run from a clean physical Linux path, not a NAS mount or symlink. Report `results.tsv` and the failing stage log (review for local paths/private data before sharing). A nonzero configure status at the macOS guard is expected but not presumed; do not remove the guard until the first real result is recorded. If configure unexpectedly succeeds, the baseline still stops before compiling the application.
+
+**Validation so far:** Bash syntax check and four mocked workflow cases passed (configure failure exit 42, font failure exit 7, clean simulated success exit 0, dirty checkout refused exit 2). These verify the diagnostic control flow only, not Playden compilation. The current assistant workspace lacked CMake/Clang, and an HTTPS Git clone attempt failed certificate-chain verification; no certificate verification was disabled. The real Linux baseline is pending on the contributor's machine. Phase 2B (Linux preset and portability fixes) follows the captured baseline.
 
 ### Phase 3 — Linux PS5 app cross-build (independent track)
 
