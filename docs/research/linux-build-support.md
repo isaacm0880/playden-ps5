@@ -1,0 +1,107 @@
+# Linux and Docker build support — Phase 1 audit
+
+**Status:** static source audit complete; native Linux configure/build, Docker build, package generation and console validation are not yet tested.  
+**Date:** 2027-01-02.  
+**Audited Playden source:** `36ef88179bab5dbbb1bcc4119c7a85baba291e32` (research branch was three documentation-only commits ahead of this base).  
+**Working branch:** `research/ps5-runtime-background-services`.
+
+## Objective and priorities
+
+Enable contributors using Linux (initially x86-64) to build and test Playden and, separately, cross-build its PS5 title without needing a Mac. Docker should be an optional reproducible build environment, not an emulator or a PS5 deployment mechanism.
+
+Background downloads are deferred while the upstream developer investigates them. This work is independent of the runtime's child-process limitations and does not change runtime privileges, title lifecycle, versioning, kit trust, dependency pins, package identity or release files.
+
+## Repository instructions
+
+[AGENTS.md](../../AGENTS.md) and [CLAUDE.md](../../CLAUDE.md) are byte-identical at the audited revision. Both are useful: they set the canonical build/test commands, pin hygiene, separate native-policy host tests, and contribution rules. They currently describe an Apple Silicon macOS desktop host and a separate Linux x86-64 runtime-kit builder. Run CTest rather than individual executables; many tests receive arguments from CMake. Report console testing separately. Upstream contributions should be narrowly scoped, based on `develop`, not `main`; only the maintainer releases kits. This audit is on the existing fork research branch, not an upstream PR.
+
+## Three different build products
+
+| Product | Present documented workflow | Linux support assessment |
+| --- | --- | --- |
+| Desktop development UI / host tests | `scripts/build-homebrew.sh`, `cmake --build --preset homebrew-host`, `ctest --preset homebrew-host --output-on-failure` on macOS | **Confirmed blocked at configure** by the explicit non-Apple guard. Linux port is plausible but unverified. This host app is for development/simulation, not running Windows games on Linux. |
+| PS5 Playden application title | `scripts/build-homebrew-ps5.sh`; builds locally into `build/homebrew-ps5/dist/FAKE77031` | **Not documented as supported on Linux.** The PS5 CMake branch returns before the macOS-only host guard; many scripts already have portable branches. Test separately, and retain all existing validation. |
+| Wine/Mesa/Prospero runtime kit | Linux x86-64 builder for Wine/Mesa and other cross-build pieces; native shell and packaging performed on the maintainer's Mac | **Partly Linux already.** End-to-end from a clean machine is not documented; kit H inputs (including earlier template bottle/file list) and local paths are additional blockers. Do not treat this as a normal app build prerequisite. |
+
+Source of the current supported workflow: [docs/building.md](../building.md), [CMakePresets.json](../../CMakePresets.json), [scripts/build-kit-cross.sh](../../scripts/build-kit-cross.sh), [tools/kit-h/README.md](../../tools/kit-h/README.md).
+
+## Confirmed findings and investigation targets
+
+| Area / evidence | Finding | Proposed treatment |
+| --- | --- | --- |
+| [cmake/HomebrewUI.cmake](../../cmake/HomebrewUI.cmake), approx. lines 360–393 | PS5 branch calls `playden_add_homebrew_ps5_title()` and returns; the remaining host branch aborts with `The direct ps5-homebrew-ui host currently supports macOS only`. | After collecting baseline logs, allow an explicit Linux host branch while retaining the Apple path and rejection of unsupported hosts. Do not remove the PS5 split. |
+| [CMakePresets.json](../../CMakePresets.json), [scripts/build-homebrew.sh](../../scripts/build-homebrew.sh) | Only the `homebrew-host` preset exists and is labelled macOS. Script hardcodes that preset and its build path; font baker uses `HOST_CXX` (default `clang++`). `--prepare-fonts-only` stops before configuring the host UI. | Keep existing preset working; add a separate Linux preset and make host preset/output selection consistent. Validate native font baking first. |
+| [src/homebrew/host.cpp](../../src/homebrew/host.cpp), especially the SDL/GL context setup (~548–557) | Host uses SDL2 and an OpenGL 4.1 core, forward-compatible context. Apple-specific compile flags (`GL_SILENCE_DEPRECATION`, suppressed deprecation warnings) are currently unconditional in the non-PS5 branch. | Install/link Linux SDL2 and OpenGL; scope Apple-only definitions. Check GL symbol declarations, context creation, input, assets and rendering. Do not assume header availability implies a working graphics context. |
+| Pinned [HUI platform_host.cpp](https://github.com/leolobato/ps5-homebrew-ui/blob/635d165ac095f3937b0553877028ee1ee99defcf/host/platform_host.cpp) and [gfx/gl.hpp](https://github.com/leolobato/ps5-homebrew-ui/blob/635d165ac095f3937b0553877028ee1ee99defcf/src/gfx/gl.hpp) | HUI explicitly calls its host services Linux/WSL; uses POSIX clock/sleep; OpenGL header selects `<OpenGL/gl3.h>` on Apple and `<GL/glcorearb.h>` elsewhere. | Encouraging evidence for reuse without a UI rewrite. Verify Linux function prototypes (e.g. whether `GL_GLEXT_PROTOTYPES` is needed), linker symbols and shader execution. Keep HUI pin and clean checkout checks. If a reusable HUI fix is necessary, propose it there separately. |
+| [cmake/SteamBackend.cmake](../../cmake/SteamBackend.cmake) and [scripts/network-deps/prepare-host-deps.sh](../../scripts/network-deps/prepare-host-deps.sh) | Apple frameworks guarded by `APPLE AND NOT PLAYDEN_PLATFORM_PS5`; pinned curl/Mbed TLS source archives and patches are built locally, host archive outputs not hash-pinned. `sysctl` falls back to `getconf`. | Build from the existing pinned sources, not distro curl. Verify pthreads/TLS, header and patch hashes. Separate Linux and macOS host dependency prefixes/caches. |
+| [scripts/with-env.sh](../../scripts/with-env.sh), [scripts/fetch-deps.sh](../../scripts/fetch-deps.sh) | LLVM 18 selected through Homebrew or `llvm-config-18`/explicit `LLVM_CONFIG`; archive unpacking already has a Darwin vs GNU `ar` path for the pinned Ubuntu compiler-rt .deb. Uses `shasum`, Python, curl, unzip and tar with zstd. | Test tool discovery with explicit LLVM path on Linux, standard command availability, exact input hashes, archive extraction and SDK wrapper execution. Provision compatible utilities, not unchecked substitutes. |
+| [scripts/build-homebrew-ps5.sh](../../scripts/build-homebrew-ps5.sh), [cmake/HomebrewPS5.cmake](../../cmake/HomebrewPS5.cmake), [cmake/PreparePS5HostTools.cmake](../../cmake/PreparePS5HostTools.cmake) | PS5 script prepares fonts and helper/network inputs, invokes SDK CMake and runs `tests/test_native_package_identity.py`. CMake builds two native host tools using hard-coded `/usr/bin/c++` in its custom command, links zlib, and verifies generated `libc.prx` against its pinned SHA-256. | Expose/select native host C++ compiler if required, separate it from cross compiler, install zlib development headers, verify generated artifact hashes before proceeding. A compiler difference is a reproducibility issue, not permission to change the expected hash. |
+| [scripts/network-deps/prepare-ps5-deps.sh](../../scripts/network-deps/prepare-ps5-deps.sh), [dependencies.lock.json](../../dependencies.lock.json) | PS5 static libraries are expected to be byte-reproducible and hash-pinned; scripts record toolchain/compiler identities and map paths. Lock also records Apple clang 17, CMake 3.30.3, Ninja 1.13.2 and SDL2 compatibility version as the known host toolchain. | Linux LLVM 18 may differ from the maintainer's binary even with the same major version. Compare compiler version, hashes and full provenance; stop on mismatch. Do not disable, repin, or weaken checks. |
+| [scripts/payload-sdk/build.sh](../../scripts/payload-sdk/build.sh) | Special SDK archive rebuild defaults to Homebrew LLVM/LLD 22, with `LLVM_BINDIR` and `LLD` overrides. | This is **not** needed to consume the existing pinned SDK archives for a regular build. Treat rebuilding inputs as separate work; preserve pins. |
+| [.github/workflows/ready-for-build.yml](../../.github/workflows/ready-for-build.yml) | Ubuntu runner updates issue roadmap status in the upstream repo, not a Playden compile/test job. | No Linux build success inferred from this workflow. Introduce a compile/test CI check only after local verification, without release/publish/deployment. |
+| [docs/building.md](../building.md), [tools/kit-h/README.md](../../tools/kit-h/README.md) | Full clean-room kit still needs earlier kit artifacts and maintainer-local inputs; cross-build shell has already been designed for a Linux x86-64 builder. | Reuse its documented process later; inventory authorised inputs and obtain maintainer guidance rather than pull unrelated game data or reproduce kit artifacts blindly. |
+
+Potential additional portability issues (not yet confirmed): BSD/macOS-specific socket flags, filesystem/path semantics, compiler/library API differences, shader/gl loader differences, missing transitive link libraries, case-sensitive paths, and tests that assume macOS temporary-directory conventions. A real clean Linux compile and full CTest run are required to enumerate these.
+
+## Phased implementation and acceptance gates
+
+The following steps are **proposed**, not executed in this audit.
+
+### Phase 2 — native Linux baseline and host builds
+
+1. Start from a fresh clean clone/worktree on the research branch; use a physical path (no symlink components). Initialize the exact recorded submodules, no `--remote` and no dirty submodule edits.
+2. Prefer an Ubuntu 24.04 x86-64 candidate with explicit LLVM 18 toolchain; later validate CachyOS/Arch without relying on its newest compiler for PS5 cross builds. Record distro, architecture, CMake, Ninja, SDL2, OpenGL implementation, native C/C++ compiler, LLVM and linker versions. Verify package availability with the host's package manager before selecting versions.
+3. Candidate dependencies: Bash, Git, CMake >= 3.24 (prefer the recorded version or compatible), Ninja, pkg-config/pkgconf, native C/C++ compiler supporting C++20, Python 3, curl, CA certificates, patch, make, binutils, Perl/shasum, unzip, tar/xz/bzip2/zstd, zlib development headers, SDL2 development files and Linux OpenGL/GL core headers/libraries. LLVM/Clang/LLD 18 and SDK tools are needed for PS5 later. Mesa software GL and Xvfb are useful optional graphics-test dependencies.
+4. Capture a baseline of the unmodified tree: run `scripts/build-homebrew.sh --prepare-fonts-only`, then `scripts/network-deps/prepare-host-deps.sh`, then the host configure. Record exact first failure instead of attributing all failures to the Apple guard.
+5. Add a Linux preset and narrowly scoped CMake/script fixes. Keep macOS behaviour and original preset working. Do not alter platform policies just to pass compilation. Prefer existing abstraction layers.
+6. Build all host targets and run full CTest (not just `playden-homebrew`). Exercise signed-out simulation with synthetic data on the Linux desktop; test keyboard/controller, fonts, navigation and asset paths. With Mesa software GL/Xvfb, smoke-test the UI without requiring a GPU.
+
+**Pass:** native clean configure and full compile, all applicable host tests passed or each failure/skip explicitly justified, synthetic desktop smoke test, unchanged dependency and trust pins, and macOS regression test evidence requested from a Mac. Host tests do not validate PS5 execution.
+
+### Phase 3 — Linux PS5 app cross-build (independent track)
+
+1. Fetch pinned SDK archives using the existing script; verify hashes and test tool executability/architecture. Run `scripts/with-env.sh` with an explicit known LLVM 18 configuration and record the actual compiler/linker.
+2. Build the existing font assets, native host tools and PS5 network libraries using separate native/target compilers; compare generated hashes to the lock. Investigate exact mismatches (compiler provenance, flags, paths, archive ordering), without changing checks or pins.
+3. Run the existing `scripts/build-homebrew-ps5.sh` local dev-build workflow through its package-identity check. Compare package manifest, target architecture and required files against the established macOS baseline, separating expected build metadata from actual content differences.
+
+**Pass:** reproducible local package cross-build from a fresh checkout, existing input and generated-artifact validation all pass, package identity checks pass, no unexpected diffs in source, pins or packaging policy. No console, deployment, release upload or binary commit. A cross-build is not a console runtime test.
+
+### Phase 4 — Docker and compile-only CI
+
+- Add an opt-in `linux/amd64` build container after the preceding workflows work natively. Candidate Ubuntu 24.04 base; record and pin the tested image digest/tool package versions. Provide distinct commands/targets for host tests and PS5 cross-build.
+- Use unprivileged non-root execution (or mapped UID/GID), no privileged mode, Docker socket, console/LAN host networking, credentials, Steam accounts or private game input. Build with synthetic fixtures. Permit dependency-download networking only as needed; test from a populated cache without network where feasible.
+- Separate mounted output and cache directories by target, platform, toolchain and input hashes. Avoid copying host dependency archives across architectures. Preserve Git metadata for pinned revision and build identity verification; keep source read-only where practical or build from a clean writable clone inside the workspace. Exclude build trees, user data and secrets from the context.
+- Record versions, build/test logs, dependency manifests and local hash comparisons. Provide one clean rebuild and one warm-cache run. Avoid any automated release, container registry publication, binary upload or console access; CI should report only compile/test status and non-sensitive logs.
+- Keep macOS host build supported and compare the two host test suites; consider a fork-only manual compile/test workflow initially.
+
+**Pass:** a second contributor can build and test using the documented container invocation, cold and warm builds work, output ownership is correct, validation remains enforced and the existing macOS commands are unaffected. No binary publication.
+
+### Phase 5 — optional full runtime-kit feasibility
+
+Inventory all exact inputs from the maintainer's workflow, existing kit tools, Linux Wine/Mesa builder and native shell packaging. Define authorised, reproducible input acquisition and distinguish full clean builds from incremental builds based on earlier kits. Do not change kit trust or claim a reproducible release. This phase is deliberately independent of the Playden application build and may require maintainer collaboration.
+
+## Baseline evidence to collect at next session
+
+Run from the clean Linux checkout (commands shown for evidence collection; not executed):
+
+```sh
+git status --short
+git rev-parse HEAD
+git submodule status --recursive
+uname -m
+cat /etc/os-release
+cmake --version
+ninja --version
+clang++ --version
+llvm-config-18 --version
+pkg-config --modversion sdl2
+scripts/build-homebrew.sh --prepare-fonts-only
+scripts/network-deps/prepare-host-deps.sh
+cmake --preset homebrew-host
+```
+
+Log the last command even if the expected macOS guard appears; preceding prerequisites may fail earlier. After validated Linux-specific changes, use the new Linux preset for full build and CTest. Do not use a real Steam login, console tools or deployment scripts for these steps.
+
+## Audit limitations
+
+This document is based on repository source and pinned HUI source inspected via GitHub. No dependency archives were downloaded, no native executables compiled, no Docker image built, no PS5 package generated, and no hardware or game tested. The full source tree has not been compiled on Linux and additional blockers are expected. The runtime kit's reproducibility on a fresh machine remains unknown. The initial Linux distro and Docker design are recommendations, not validated configurations.
