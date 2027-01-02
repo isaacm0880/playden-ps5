@@ -8,7 +8,11 @@ set -euo pipefail
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 revision=635d165ac095f3937b0553877028ee1ee99defcf
 hui_source=${PLAYDEN_HUI_SOURCE_DIR:-"$root/third_party/ps5-homebrew-ui"}
-build_dir="$root/build/homebrew-host"
+preset=homebrew-host
+if [[ $(uname -s) == Linux ]]; then
+    preset=homebrew-host-linux
+fi
+build_dir="$root/build/$preset"
 font_dir="$root/build/homebrew-fonts"
 prepare_only=0
 
@@ -78,9 +82,9 @@ if [[ ! -f "$root/scripts/network-deps/.deps/host/lib/libcurl.a" ]] ||
     "$root/scripts/network-deps/prepare-host-deps.sh"
 fi
 
-cmake --preset homebrew-host \
+cmake --preset "$preset" \
     -DPLAYDEN_HUI_SOURCE_DIR="$hui_source"
-cmake --build --preset homebrew-host --target playden-homebrew
+cmake --build --preset "$preset" --target playden-homebrew
 
 if (( $# > 0 )); then
     "$build_dir/playden-homebrew" "$@"
