@@ -1,15 +1,16 @@
 # Playden PS5 compatibility and background services — research tracker
 
-Status: **research only; not implemented or console-validated**. Branch: `research/ps5-runtime-background-services`. The upstream/default branch is intentionally unchanged.
+Status: **research only; not implemented or console-validated**. Active priority: Linux/Docker build support; background downloads deferred while the upstream developer investigates them. Branch: `research/ps5-runtime-background-services`. The upstream/default branch is intentionally unchanged.
 
 ## Research goals
 
 1. Understand why dynamic Windows child-process creation, nested process trees and process handles are limited by the pinned prospero-win runtime, especially for WebView2 and external launchers.
-2. Evaluate whether a persistent Playden download manager and web interface can run after closing the UI or switching to a game.
-3. Ensure that background work **never mutates installed/game-active files** without an explicit safe install/commit phase.
-4. Evaluate the PS5 13.60 kernel-dump research strictly as diagnostic context, not as proof that hypervisor control is required or sufficient.
+2. Establish a reproducible Linux host and PS5 app build, with optional Docker support.
+3. (Deferred) Evaluate whether a persistent Playden download manager and web interface can run after closing the UI or switching to a game.
+4. (Deferred) Ensure that background work **never mutates installed/game-active files** without an explicit safe install/commit phase.
+5. Evaluate the PS5 13.60 kernel-dump research strictly as diagnostic context, not as proof that hypervisor control is required or sufficient.
 
-See [runtime and kernel findings](runtime-compatibility.md) and [background download/service proposal](background-downloads.md).
+See [Linux and Docker build support audit](linux-build-support.md) (active), [runtime and kernel findings](runtime-compatibility.md), and [background download/service proposal](background-downloads.md) (deferred).
 
 ## Confirmed from earlier local static review (not console verification)
 
@@ -43,9 +44,11 @@ These observations are evidence for investigation, not a platform-capability gua
 
 ## Suggested sequence
 
-P0: console PlaydenProbe baseline → process lifecycle/IPC diagnosis → background service lifetime probe → staged-download safety design.
+P0 (active): Linux/Docker build audit → native Linux baseline and host tests → Linux PS5 app cross-build → optional reproducible Docker/CI support. See the [phased plan](linux-build-support.md).
 
-P1: persistent queue and authenticated read-only progress API (in a host simulation first) → cancellation/recovery tests → explicit install coordination.
+P1 (independent runtime research): console PlaydenProbe baseline → process lifecycle/IPC diagnosis. No inferred console support from host or cross-build results.
+
+Deferred: background service lifetime, persistent queue, authenticated progress API, staged-download safety and explicit install coordination. Retain the proposal; revisit only after the maintainer's investigation or a request for collaboration.
 
 P2: performance and GPU/scheduler work, **only if measured bottlenecks justify it**.
 
